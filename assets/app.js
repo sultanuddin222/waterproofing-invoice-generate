@@ -1,0 +1,252 @@
+(function () {
+  'use strict';
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var num = function (v) { v = String(v || '').replace(/[,\s]/g, ''); var n = parseFloat(v); return isNaN(n) ? null : n; };
+  var fmt = function (n) { return (Math.round(n * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
+
+  function autosize(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
+  document.addEventListener('input', function (e) { if (e.target.tagName === 'TEXTAREA') autosize(e.target); });
+  $$('textarea').forEach(autosize);
+
+  /* ---------- History list: WhatsApp button opens the share page ---------- */
+  $$('[data-share]').forEach(function (b) {
+    b.addEventListener('click', function () { location.href = 'view.php?id=' + b.getAttribute('data-share') + '#share'; });
+  });
+
+  /* ---------- Sections editor (documents and services) ---------- */
+  var secWrap = $('#sections');
+  if (secWrap) {
+    var addSec = $('#addSection');
+    if (addSec) addSec.addEventListener('click', function () {
+      var el = $('#sectionTpl').content.firstElementChild.cloneNode(true);
+      secWrap.appendChild(el);
+      $('input', el).focus();
+      markDirty();
+    });
+    secWrap.addEventListener('click', function (e) {
+      var sec = e.target.closest('.sec');
+      if (!sec) return;
+      if (e.target.closest('[data-del-sec]')) {
+        var body = $('textarea', sec).value.trim();
+        if (!body || confirm('Remove this section?')) sec.remove();
+      } else if (e.target.closest('[data-up]') && sec.previousElementSibling) {
+        secWrap.insertBefore(sec, sec.previousElementSibling);
+      } else if (e.target.closest('[data-down]') && sec.nextElementSibling) {
+        secWrap.insertBefore(sec.nextElementSibling, sec);
+      } else { return; }
+      markDirty();
+    });
+  }
+
+  function setSections(list) {
+    if (!secWrap) return;
+    secWrap.innerHTML = '';
+    (list || []).forEach(function (s) {
+      var el = $('#sectionTpl').content.firstElementChild.cloneNode(true);
+      $('input', el).value = s.heading || '';
+      $('select', el).value = s.style || 'bullets';
+      $('textarea', el).value = s.body || '';
+      secWrap.appendChild(el);
+      autosize($('textarea', el));
+    });
+  }
+
+  /* ---------- Document editor ---------- */
+  var form = $('#docForm');
+  var dirty = false;
+  function markDirty() { dirty = true; }
+  if (form) {
+    var items = $('#items');
+    var APP = window.APP || { services: {}, clients: [], currency: 'Rs' };
+
+    form.addEventListener('input', markDirty);
+    form.addEventListener('submit', function () { dirty = false; });
+    window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+    var renumber = function () {
+      $$('.item', items).forEach(function (it, i) { $('.item-no', it).textContent = 'Line ' + (i + 1); });
+    };
+    var syncLabels = function () {
+      var r = $('#rateLabel').value || 'Rate', q = $('#qtyLabel').value || 'Qty';
+      $$('[data-rate-label]').forEach(function (s) { s.textContent = r; });
+      $$('[data-qty-label]').forEach(function (s) { s.textContent = q; });
+    };
+    var recalc = function () {
+      var sub = 0;
+      $$('.item', items).forEach(function (it) {
+        var a = num($('[data-amount]', it).value);
+        if (a !== null) sub += a;
+      });
+      var disc = num($('#discount').value) || 0, tax = num($('#taxPercent').value) || 0;
+      var after = Math.max(0, sub - disc), total = after + after * tax / 100;
+      $('#grandTotal').textContent = APP.currency + ' ' + fmt(total);
+    };
+    // Amount follows qty x rate unless the user typed their own amount.
+    items.addEventListener('input', function (e) {
+      var it = e.target.closest('.item');
+      if (!it) return;
+      var amt = $('[data-amount]', it);
+      if (e.target.hasAttribute('data-amount')) {
+        amt.dataset.manual = amt.value.trim() ? '1' : '';
+      } else if (e.target.hasAttribute('data-calc') && !amt.dataset.manual) {
+        var q = num($('[name="item_qty[]"]', it).value), r = num($('[name="item_rate[]"]', it).value);
+        amt.value = (q !== null && r !== null) ? String(Math.round(q * r * 100) / 100) : '';
+      }
+      recalc();
+    });
+    // Existing amounts that differ from qty x rate count as typed by hand.
+    $$('.item', items).forEach(function (it) {
+      var q = num($('[name="item_qty[]"]', it).value), r = num($('[name="item_rate[]"]', it).value), a = $('[data-amount]', it);
+      if (a.value && (q === null || r === null || Math.abs(q * r - num(a.value)) > 0.01)) a.dataset.manual = '1';
+    });
+    items.addEventListener('click', function (e) {
+      if (!e.target.closest('[data-del-item]')) return;
+      var it = e.target.closest('.item');
+      if ($$('.item', items).length === 1) { $$('input,textarea', it).forEach(function (i) { i.value = ''; }); }
+      else it.remove();
+      renumber(); recalc(); markDirty();
+    });
+    var addItem = function (vals) {
+      var el = $('#itemTpl').content.firstElementChild.cloneNode(true);
+      items.appendChild(el);
+      if (vals) {
+        $('textarea', el).value = vals.desc || '';
+        $('[name="item_rate[]"]', el).value = vals.rate || '';
+      }
+      renumber(); syncLabels();
+      return el;
+    };
+    $('#addItem').addEventListener('click', function () { $('textarea', addItem()).focus(); markDirty(); });
+    ['#rateLabel', '#qtyLabel'].forEach(function (s) { $(s).addEventListener('input', syncLabels); });
+    ['#discount', '#taxPercent'].forEach(function (s) { $(s).addEventListener('input', recalc); });
+
+    // Picking a service fills title, first line and steps.
+    var svcSel = $('#serviceSelect');
+    var prevSvc = svcSel.value;
+    svcSel.addEventListener('change', function () {
+      var s = APP.services[svcSel.value];
+      if (!s) { prevSvc = svcSel.value; return; }
+      var hasSteps = $$('#sections textarea').some(function (t) { return t.value.trim(); });
+      if (hasSteps && !confirm('Replace the title, rate and steps with this service?')) { svcSel.value = prevSvc; return; }
+      prevSvc = svcSel.value;
+      var type = (form.querySelector('[name=doc_type]:checked') || {}).value || 'Quotation';
+      $('#docTitle').value = (s.title || '').replace(/^(Quotation|Bill|Invoice)s?\b/i, type);
+      $('#rateLabel').value = s.rate_label || '';
+      $('#qtyLabel').value = s.qty_label || '';
+      var first = $('.item', items);
+      var qty = first ? num($('[name="item_qty[]"]', first).value) : null;
+      if (first) {
+        $('textarea', first).value = s.desc || '';
+        $('[name="item_rate[]"]', first).value = s.rate ? String(s.rate) : '';
+        var amt = $('[data-amount]', first);
+        amt.dataset.manual = '';
+        amt.value = (qty !== null && s.rate) ? String(Math.round(qty * s.rate * 100) / 100) : '';
+        autosize($('textarea', first));
+      }
+      setSections(s.sections);
+      syncLabels(); recalc(); markDirty();
+      var q = first && $('[name="item_qty[]"]', first);
+      if (q && !q.value) q.focus();
+    });
+
+    // Changing Quotation/Bill/Invoice also changes the first word of the title.
+    $$('[name=doc_type]', form).forEach(function (r) {
+      r.addEventListener('change', function () {
+        var t = $('#docTitle');
+        t.value = t.value.replace(/^(Quotation|Bill|Invoice)s?\b/i, r.value);
+      });
+    });
+
+    // Fill address and phone for a client you have used before.
+    var cName = $('#clientName');
+    cName.addEventListener('change', function () {
+      var v = cName.value.trim().toLowerCase();
+      var c = APP.clients.filter(function (x) { return x.name.trim().toLowerCase() === v; })[0];
+      if (!c) return;
+      if (!$('#clientAddress').value.trim()) { $('#clientAddress').value = c.address || ''; autosize($('#clientAddress')); }
+      if (!$('#clientPhone').value.trim()) $('#clientPhone').value = c.phone || '';
+    });
+
+    // Preview without saving.
+    var modal = $('#previewModal');
+    $('#previewBtn').addEventListener('click', function () {
+      var action = form.getAttribute('action'), target = form.getAttribute('target');
+      form.setAttribute('action', 'preview.php');
+      form.setAttribute('target', 'previewFrame');
+      var keep = dirty;
+      form.submit();
+      dirty = keep;
+      if (action) form.setAttribute('action', action); else form.removeAttribute('action');
+      if (target) form.setAttribute('target', target); else form.removeAttribute('target');
+      modal.hidden = false;
+      document.body.style.overflow = 'hidden';
+    });
+    $('[data-close]', modal).addEventListener('click', function () {
+      modal.hidden = true;
+      document.body.style.overflow = '';
+    });
+
+    renumber(); syncLabels(); recalc();
+  }
+
+  /* ---------- Share page ---------- */
+  var share = $('#share');
+  if (share) {
+    var pdfFile = null;
+    var hint = $('[data-hint]', share);
+    var btn = $('[data-act="share-file"]', share);
+    var canShareFiles = !!(navigator.canShare && window.File);
+
+    // Fetch the PDF ahead of time: phones only allow sharing straight after a tap.
+    fetch(share.dataset.pdf, { credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw new Error('PDF ' + r.status); return r.blob(); })
+      .then(function (b) {
+        pdfFile = new File([b], share.dataset.filename, { type: 'application/pdf' });
+        if (!(canShareFiles && navigator.canShare({ files: [pdfFile] }))) {
+          btn.lastChild.textContent = ' Download PDF and open WhatsApp';
+          hint.textContent = 'This browser can’t attach files to WhatsApp directly. The PDF will download; then attach it in the chat that opens. On your phone, “Send PDF” attaches it for you.';
+        }
+      })
+      .catch(function () { hint.textContent = 'The PDF could not be prepared. Use “Send link” instead.'; });
+
+    var markSent = function () {
+      var fd = new FormData();
+      fd.append('_csrf', $('meta[name=csrf]').content);
+      fd.append('id', share.dataset.id);
+      fd.append('do', 'status');
+      fd.append('status', 'sent');
+      fd.append('ajax', '1');
+      var sel = $('.status-form select');
+      if (sel && sel.value === 'draft') { sel.value = 'sent'; navigator.sendBeacon ? navigator.sendBeacon('action.php', fd) : fetch('action.php', { method: 'POST', body: fd }); }
+    };
+
+    btn.addEventListener('click', function () {
+      if (!pdfFile) { hint.textContent = 'Still preparing the PDF… try again in a second.'; return; }
+      if (canShareFiles && navigator.canShare({ files: [pdfFile] })) {
+        navigator.share({ files: [pdfFile], text: share.dataset.msg, title: share.dataset.filename })
+          .then(markSent)
+          .catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+            // Some browsers refuse text together with files.
+            navigator.share({ files: [pdfFile] }).then(markSent).catch(function () {});
+          });
+        return;
+      }
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(pdfFile);
+      a.download = share.dataset.filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      var phone = share.dataset.phone;
+      window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(share.dataset.msg), '_blank');
+      markSent();
+    });
+    $('[data-act="share-link"]', share).addEventListener('click', markSent);
+  }
+
+  /* Resize the preview iframe on the view page to its content. */
+  window.addEventListener('message', function (e) {
+    var f = $('.preview iframe');
+    if (f && e.data && e.data.previewHeight) f.style.height = Math.ceil(e.data.previewHeight + 4) + 'px';
+  });
+})();

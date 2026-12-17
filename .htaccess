@@ -1,0 +1,11 @@
+# Quotation Maker - Apache / cPanel rules
+Options -Indexes
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # Keep private folders and files out of reach
+  RewriteRule ^(data|inc|templates|vendor)(/|$) - [F,L]
+  RewriteRule ^(config\.php|config\.sample\.php|composer\.(json|lock)|README\.md)$ - [F,L]
+  RewriteRule (^|/)\. - [F,L]
+</IfModule>
