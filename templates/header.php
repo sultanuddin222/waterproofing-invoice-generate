@@ -4,7 +4,7 @@
 $pageTitle = $pageTitle ?? app_name();
 $active = $active ?? '';
 $f = flash();
-$v = '5';
+$v = '6';
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
