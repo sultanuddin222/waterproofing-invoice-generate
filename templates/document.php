@@ -18,15 +18,28 @@ $sigUrl = $sig ? ($screen ? $lh['signature_image'] : $sig) : null;
 $cur = currency();
 
 $items = $doc['items'] ?? [];
-$showQtyRate = false;
-foreach ($items as $it) {
-    if (($it['qty'] ?? '') !== '' || ($it['rate'] ?? '') !== '') {
-        $showQtyRate = true;
+$mode = in_array($doc['table_mode'] ?? '', ['full', 'rates', 'lump'], true) ? $doc['table_mode'] : 'full';
+if ($mode === 'full') {
+    // Older documents: no quantity or rate on any line means an amount-only table.
+    $any = false;
+    foreach ($items as $it) {
+        if (($it['qty'] ?? '') !== '' || ($it['rate'] ?? '') !== '') {
+            $any = true;
+        }
+    }
+    if (!$any && $items) {
+        $mode = 'lump';
     }
 }
+$showRate = $mode !== 'lump';
+$showQty = $mode === 'full';
+$showAmount = $mode !== 'rates';
+$showTotal = $showAmount && (!isset($doc['show_total']) || (int) $doc['show_total'] === 1);
 $rateLabel = trim((string) ($doc['rate_label'] ?? '')) ?: 'Rate';
 $qtyLabel = trim((string) ($doc['qty_label'] ?? '')) ?: 'Qty';
-$cols = $showQtyRate ? 5 : 3;
+$cols = 2 + ($showRate ? 1 : 0) + ($showQty ? 1 : 0) + ($showAmount ? 1 : 0);
+$descW = ['5' => 37, '4' => 55, '3' => 66][(string) $cols] ?? 50;
+$cell = fn ($v) => ($v === '' || $v === null) ? '-' : h(money($v));
 $hasAdjust = ($totals['discount'] ?? 0) > 0 || ($totals['tax'] ?? 0) > 0;
 $underline = !empty($lh['title_underline']);
 $showDocNo = setting('show_doc_no') === '1';
@@ -84,6 +97,7 @@ table.items td.num, table.items th.num { text-align: left; }
 <table class="head"><tr>
 <td>To,<br>
 <?= nl2br(h($doc['client_name'] ?? '')) ?>
+<?php if (trim((string) ($doc['client_name'] ?? '')) === '' && trim((string) ($doc['client_phone'] ?? '')) !== ''): ?><?= h($doc['client_phone']) ?><?php endif; ?>
 <?php foreach ($lines((string) ($doc['client_address'] ?? '')) as $l): ?><br><?= h($l) ?><?php endforeach; ?>
 </td>
 <td class="date">Dated: <?= h(fmt_date($doc['doc_date'] ?? '')) ?>
@@ -96,25 +110,22 @@ table.items td.num, table.items th.num { text-align: left; }
 <table class="items">
 <thead><tr>
 <th style="width:9%">S.No</th>
-<th style="width:<?= $showQtyRate ? '37%' : '66%' ?>">Work Description</th>
-<?php if ($showQtyRate): ?>
-<th class="num" style="width:16%"><?= h($rateLabel) ?></th>
-<th class="num" style="width:17%"><?= h($qtyLabel) ?></th>
-<?php endif; ?>
-<th class="num" style="width:<?= $showQtyRate ? '21%' : '25%' ?>">Amount</th>
+<th style="width:<?= $descW ?>%"><?= h(trim((string) ($doc['desc_label'] ?? '')) ?: 'Work Description') ?></th>
+<?php if ($showRate): ?><th class="num"><?= h($rateLabel) ?></th><?php endif; ?>
+<?php if ($showQty): ?><th class="num"><?= h($qtyLabel) ?></th><?php endif; ?>
+<?php if ($showAmount): ?><th class="num" style="width:<?= $cols === 5 ? 21 : 25 ?>%">Amount</th><?php endif; ?>
 </tr></thead>
 <tbody>
 <?php foreach ($items as $i => $it): ?>
 <tr>
 <td><?= $i + 1 ?>.</td>
 <td><?= nl2br(h($it['desc'] ?? '')) ?></td>
-<?php if ($showQtyRate): ?>
-<td class="num"><?= ($it['rate'] ?? '') === '' ? '-' : h(money($it['rate'])) ?></td>
-<td class="num"><?= ($it['qty'] ?? '') === '' ? '-' : h(money($it['qty'])) ?></td>
-<?php endif; ?>
-<td class="num"><?= h(money($it['amount'] ?? 0)) ?></td>
+<?php if ($showRate): ?><td class="num"><?= $cell($it['rate'] ?? '') ?></td><?php endif; ?>
+<?php if ($showQty): ?><td class="num"><?= $cell($it['qty'] ?? '') ?></td><?php endif; ?>
+<?php if ($showAmount): ?><td class="num"><?= $cell($it['amount'] ?? '') ?></td><?php endif; ?>
 </tr>
 <?php endforeach; ?>
+<?php if ($showTotal): ?>
 <?php if ($hasAdjust): ?>
 <tr><td></td><td colspan="<?= $cols - 2 ?>">Sub Total</td><td class="num"><?= h($cur . ' ' . money($totals['subtotal'])) ?></td></tr>
 <?php if ($totals['discount'] > 0): ?>
@@ -125,12 +136,13 @@ table.items td.num, table.items th.num { text-align: left; }
 <?php endif; ?>
 <?php endif; ?>
 <tr class="total-row"><td></td><td colspan="<?= $cols - 2 ?>">Total Amount</td><td class="num"><?= h($cur . ' ' . money($totals['total'])) ?></td></tr>
+<?php endif; ?>
 </tbody>
 </table>
 <?php if (trim((string) ($doc['total_note'] ?? '')) !== ''): ?>
 <div class="total-note"><?= h($doc['total_note']) ?></div>
 <?php endif; ?>
-<?php if (!empty($doc['show_words'])): ?>
+<?php if (!empty($doc['show_words']) && $showTotal): ?>
 <div class="words"><b>Amount in words:</b> <?= h(amount_in_words((float) $totals['total'])) ?></div>
 <?php endif; ?>
 

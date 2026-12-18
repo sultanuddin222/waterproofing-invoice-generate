@@ -109,12 +109,190 @@ function migrate(PDO $pdo): void
         deleted_at $str
     )$engine");
 
+    $pdo->exec("CREATE TABLE IF NOT EXISTS clients (
+        id $id,
+        letterhead_id INTEGER,
+        name $str,
+        phone $str,
+        address $text,
+        notes $text,
+        created_at $str,
+        updated_at $str
+    )$engine");
+
+    if (!column_exists($pdo, 'documents', 'client_id')) {
+        $pdo->exec('ALTER TABLE documents ADD COLUMN client_id INTEGER');
+    }
+    // Table type: full (rate x qty = amount), rates (rates only) or lump (amount only); total row on/off.
+    foreach (['documents', 'services'] as $t) {
+        if (!column_exists($pdo, $t, 'table_mode')) {
+            $pdo->exec("ALTER TABLE $t ADD COLUMN table_mode VARCHAR(10) DEFAULT 'full'");
+        }
+        if (!column_exists($pdo, $t, 'desc_label')) {
+            $pdo->exec("ALTER TABLE $t ADD COLUMN desc_label VARCHAR(100)");
+        }
+        if (!column_exists($pdo, $t, 'show_total')) {
+            $pdo->exec("ALTER TABLE $t ADD COLUMN show_total INTEGER DEFAULT 1");
+        }
+    }
+
     $count = (int) $pdo->query('SELECT COUNT(*) FROM letterheads')->fetchColumn();
     if ($count === 0 && !setting_raw($pdo, 'seeded')) {
         require __DIR__ . '/seed.php';
         seed_defaults($pdo);
         $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)')->execute(['seeded', '1']);
     }
+
+    // One-time: add the rate-list and price-list templates.
+    if (!setting_raw($pdo, 'services_v2')) {
+        $now = date('Y-m-d H:i:s');
+        $max = (int) $pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM services')->fetchColumn();
+        $ins = $pdo->prepare('INSERT INTO services (name, title, item_description, rate_label, qty_label, default_rate, sections, table_mode, show_total, sort_order, active, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)');
+        $ins->execute(['Rates only (no area / total)', 'Quotation for Waterproofing Rates', 'Roof Waterproofing (Chemical)', 'Rate per sq ft', '', 0,
+            json_encode([['heading' => 'Note', 'style' => 'bullets', 'body' => "Rates are per square foot, including material and labour.\nFinal amount will be calculated after measurement of the area.\nRates are without tax."]], JSON_UNESCAPED_UNICODE),
+            'rates', 0, $max + 1, $now]);
+        $ins->execute(['Product Price List', 'Waterproofing Materials – Price Schedule', '', 'Unit Rate (PKR)', 'Quantity', 0,
+            json_encode([['heading' => 'Note', 'style' => 'bullets', 'body' => "Prices are without tax.\nDelivery charges will be extra, if applicable."]], JSON_UNESCAPED_UNICODE),
+            'full', 0, $max + 2, $now]);
+        $pdo->prepare("UPDATE services SET desc_label = 'Product Description' WHERE name = 'Product Price List' AND (desc_label IS NULL OR desc_label = '')")->execute();
+        $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)')->execute(['services_v2', '1']);
+    }
+
+    // One-time: turn the clients of documents made before the Customers feature into saved customers.
+    if (!setting_raw($pdo, 'clients_backfilled')) {
+        $rows = $pdo->query('SELECT id, letterhead_id, client_name, client_phone, client_address FROM documents WHERE client_id IS NULL ORDER BY id')->fetchAll();
+        foreach ($rows as $r) {
+            $cid = upsert_client($pdo, (int) $r['letterhead_id'], (string) $r['client_name'], (string) $r['client_phone'], (string) $r['client_address']);
+            if ($cid) {
+                $pdo->prepare('UPDATE documents SET client_id = ? WHERE id = ?')->execute([$cid, $r['id']]);
+            }
+        }
+        $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)')->execute(['clients_backfilled', '1']);
+    }
+}
+
+function column_exists(PDO $pdo, string $table, string $col): bool
+{
+    if (is_mysql()) {
+        $st = $pdo->prepare("SHOW COLUMNS FROM `$table` LIKE ?");
+        $st->execute([$col]);
+        return (bool) $st->fetch();
+    }
+    foreach ($pdo->query("PRAGMA table_info($table)")->fetchAll() as $c) {
+        if (strcasecmp((string) $c['name'], $col) === 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* ---------- Clients (saved customers, one list per letterhead) ---------- */
+
+function phone_key(string $phone): string
+{
+    $p = preg_replace('/\D+/', '', $phone) ?? '';
+    return strlen($p) >= 10 ? substr($p, -10) : $p;
+}
+
+/**
+ * Find the matching saved customer under this letterhead, or create one.
+ * Matches by client id, then phone number, then name. Empty fields of an existing
+ * customer are filled in; filled fields are updated with what was typed.
+ * Returns the client id, or 0 when name, phone and address are all empty.
+ */
+function upsert_client(PDO $pdo, int $letterheadId, string $name, string $phone, string $address, int $clientId = 0): int
+{
+    $name = trim($name);
+    $phone = trim($phone);
+    $address = trim(str_replace("\r", '', $address));
+    if ($name === '' && $phone === '' && $address === '') {
+        return 0;
+    }
+    $lh = $letterheadId ?: null;
+    $match = null;
+    if ($clientId) {
+        $st = $pdo->prepare('SELECT * FROM clients WHERE id = ?');
+        $st->execute([$clientId]);
+        $match = $st->fetch() ?: null;
+        if ($match && (int) $match['letterhead_id'] !== (int) $letterheadId) {
+            $match = null; // picked under another company: keep that company's list separate
+        }
+    }
+    if (!$match) {
+        $st = $pdo->prepare('SELECT * FROM clients WHERE ' . ($lh ? 'letterhead_id = ?' : 'letterhead_id IS NULL') . ' ORDER BY id');
+        $st->execute($lh ? [$lh] : []);
+        $all = $st->fetchAll();
+        $pk = phone_key($phone);
+        $nk = mb_strtolower($name);
+        foreach ($all as $c) {
+            if ($pk !== '' && phone_key((string) $c['phone']) === $pk) {
+                $match = $c;
+                break;
+            }
+        }
+        if (!$match && $nk !== '') {
+            foreach ($all as $c) {
+                if (mb_strtolower(trim((string) $c['name'])) === $nk
+                    && ($pk === '' || phone_key((string) $c['phone']) === '')) {
+                    $match = $c;
+                    break;
+                }
+            }
+        }
+        if (!$match && $nk === '' && $pk === '') {
+            foreach ($all as $c) {
+                if (trim((string) $c['name']) === '' && trim((string) $c['phone']) === '' && mb_strtolower(trim((string) $c['address'])) === mb_strtolower($address)) {
+                    $match = $c;
+                    break;
+                }
+            }
+        }
+    }
+    $now = date('Y-m-d H:i:s');
+    if ($match) {
+        $pdo->prepare('UPDATE clients SET name = ?, phone = ?, address = ?, updated_at = ? WHERE id = ?')->execute([
+            $name !== '' ? $name : $match['name'],
+            $phone !== '' ? $phone : $match['phone'],
+            $address !== '' ? $address : $match['address'],
+            $now,
+            $match['id'],
+        ]);
+        return (int) $match['id'];
+    }
+    $pdo->prepare('INSERT INTO clients (letterhead_id, name, phone, address, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+        ->execute([$lh, $name, $phone, $address, '', $now, $now]);
+    return (int) $pdo->lastInsertId();
+}
+
+function client(int $id): ?array
+{
+    $st = db()->prepare('SELECT * FROM clients WHERE id = ?');
+    $st->execute([$id]);
+    return $st->fetch() ?: null;
+}
+
+/** Saved customers grouped by letterhead id, for the editor's customer picker. */
+function clients_by_letterhead(): array
+{
+    $out = [];
+    foreach (db()->query('SELECT id, letterhead_id, name, phone, address FROM clients ORDER BY updated_at DESC, id DESC')->fetchAll() as $c) {
+        $out[(int) $c['letterhead_id']][] = ['id' => (int) $c['id'], 'name' => (string) $c['name'], 'phone' => (string) $c['phone'], 'address' => (string) $c['address']];
+    }
+    return $out;
+}
+
+function client_label(array $c): string
+{
+    $name = trim((string) ($c['name'] ?? $c['client_name'] ?? ''));
+    if ($name !== '') {
+        return $name;
+    }
+    $phone = trim((string) ($c['phone'] ?? $c['client_phone'] ?? ''));
+    if ($phone !== '') {
+        return $phone;
+    }
+    $addr = trim((string) ($c['address'] ?? $c['client_address'] ?? ''));
+    return $addr !== '' ? strtok($addr, "\n") : '(no details)';
 }
 
 function setting_raw(PDO $pdo, string $key): ?string
@@ -239,17 +417,20 @@ function compute_totals(array $items, float $discount, float $taxPercent): array
 function save_document(array $d, ?int $id = null): int
 {
     $pdo = db();
-    $totals = compute_totals($d['items'], (float) $d['discount'], (float) $d['tax_percent']);
+    $totals = compute_totals(($d['table_mode'] ?? 'full') === 'rates' ? [] : $d['items'], (float) $d['discount'], (float) $d['tax_percent']);
+    $clientId = upsert_client($pdo, (int) ($d['letterhead_id'] ?? 0), (string) $d['client_name'], (string) $d['client_phone'], (string) $d['client_address'], (int) ($d['client_id'] ?? 0));
     $fields = [
         'doc_type'       => $d['doc_type'],
         'letterhead_id'  => $d['letterhead_id'] ?: null,
         'service_id'     => $d['service_id'] ?: null,
+        'client_id'      => $clientId ?: null,
         'client_name'    => $d['client_name'],
         'client_address' => $d['client_address'],
         'client_phone'   => $d['client_phone'],
         'doc_date'       => $d['doc_date'],
         'title'          => $d['title'],
         'rate_label'     => $d['rate_label'],
+        'desc_label'     => $d['desc_label'] ?? '',
         'qty_label'      => $d['qty_label'],
         'items'          => json_encode(array_values($d['items']), JSON_UNESCAPED_UNICODE),
         'sections'       => json_encode(array_values($d['sections']), JSON_UNESCAPED_UNICODE),
@@ -257,6 +438,8 @@ function save_document(array $d, ?int $id = null): int
         'tax_percent'    => (float) $d['tax_percent'],
         'total'          => $totals['total'],
         'total_note'     => $d['total_note'],
+        'table_mode'     => in_array($d['table_mode'] ?? '', ['full', 'rates', 'lump'], true) ? $d['table_mode'] : 'full',
+        'show_total'     => !isset($d['show_total']) || !empty($d['show_total']) ? 1 : 0,
         'show_words'     => !empty($d['show_words']) ? 1 : 0,
         'status'         => $d['status'] ?: 'draft',
         'updated_at'     => date('Y-m-d H:i:s'),

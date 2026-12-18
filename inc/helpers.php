@@ -189,7 +189,7 @@ function share_url(array $doc): string
 
 function pdf_filename(array $doc): string
 {
-    $name = trim(($doc['client_name'] ?: 'Client') . ' - ' . ($doc['doc_type'] ?? 'Quotation'));
+    $name = trim(client_label($doc) . ' - ' . ($doc['doc_type'] ?? 'Quotation'));
     $name = preg_replace('/[^\w\s\-\.\(\)&]+/u', '', $name) ?: 'document';
     return $name . '.pdf';
 }
@@ -197,11 +197,15 @@ function pdf_filename(array $doc): string
 function whatsapp_message(array $doc, ?array $lh, bool $withLink): string
 {
     $tpl = setting('wa_template') ?: "Assalam o Alaikum {client},\nPlease find attached the {type} for {title}.\nTotal: {currency} {total}\n\nRegards,\n{signer}\n{company}";
+    $hasTotal = ($doc['table_mode'] ?? 'full') !== 'rates' && (!isset($doc['show_total']) || (int) $doc['show_total'] === 1);
+    if (!$hasTotal) {
+        $tpl = implode("\n", array_filter(explode("\n", $tpl), fn ($l) => !str_contains($l, '{total}')));
+    }
     $msg = strtr($tpl, [
-        '{client}'   => (string) $doc['client_name'],
+        '{client}'   => trim((string) $doc['client_name']) !== '' ? (string) $doc['client_name'] : 'Sir',
         '{type}'     => strtolower((string) $doc['doc_type']),
         '{title}'    => preg_replace('/^(Quotation|Bill|Invoice)s?\s+(for|of)\s+/i', '', (string) $doc['title']),
-        '{total}'    => money($doc['total']),
+        '{total}'    => money($doc['total'] ?? 0),
         '{currency}' => currency(),
         '{signer}'   => (string) ($lh['signer_name'] ?? ''),
         '{company}'  => (string) ($lh['company_name'] ?? ''),
@@ -254,7 +258,7 @@ function items_from_post(): array
         if ($amount === '' && $qty !== '' && $rate !== '') {
             $amount = round($qty * $rate, 2);
         }
-        $out[] = ['desc' => $d, 'qty' => $qty, 'rate' => $rate, 'amount' => $amount === '' ? 0 : $amount];
+        $out[] = ['desc' => $d, 'qty' => $qty, 'rate' => $rate, 'amount' => $amount];
     }
     return $out;
 }
@@ -324,4 +328,16 @@ function status_labels(): array
 function doc_types(): array
 {
     return ['Quotation', 'Bill', 'Invoice'];
+}
+
+/** What to show as a document's amount in lists: the total, or a word when it has none. */
+function doc_amount_label(array $doc): string
+{
+    if (($doc['table_mode'] ?? 'full') === 'rates') {
+        return 'Rates only';
+    }
+    if (isset($doc['show_total']) && (int) $doc['show_total'] === 0) {
+        return 'Price list';
+    }
+    return currency() . ' ' . money($doc['total'] ?? 0);
 }

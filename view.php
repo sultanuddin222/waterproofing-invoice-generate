@@ -9,7 +9,7 @@ if (!$doc) {
     redirect('index.php');
 }
 $lh = $doc['letterhead_id'] ? letterhead((int) $doc['letterhead_id']) : null;
-$totals = compute_totals($doc['items'], (float) $doc['discount'], (float) $doc['tax_percent']);
+
 $phone = wa_phone($doc['client_phone']);
 $msg = whatsapp_message($doc, $lh, false);
 $msgLink = whatsapp_message($doc, $lh, true);
@@ -26,16 +26,17 @@ $st = db()->prepare('SELECT id, doc_type, doc_no FROM documents WHERE parent_id 
 $st->execute([$id]);
 $children = $st->fetchAll();
 
-$pageTitle = $doc['client_name'] ?: 'Document';
+$pageTitle = client_label($doc);
 $active = 'history';
 include __DIR__ . '/templates/header.php';
 ?>
 <div class="view-head">
   <div>
     <div class="muted small"><?= h($doc['doc_type']) ?> · <?= h($doc['doc_no']) ?> · <?= h(fmt_date($doc['doc_date'], 'd M Y')) ?></div>
-    <h1><?= h($doc['client_name'] ?: '(no client)') ?></h1>
+    <h1><?= h(client_label($doc)) ?></h1>
+    <?php if (!empty($doc['client_id'])): ?><a class="small" href="customers.php?id=<?= (int) $doc['client_id'] ?>">Customer details and history ›</a><?php endif; ?>
     <div><?= h($doc['title']) ?></div>
-    <div class="big-amt"><?= h(currency()) ?> <?= money($totals['total']) ?></div>
+    <div class="big-amt"><?= h(doc_amount_label($doc)) ?></div>
     <div class="muted small"><?= h($lh['name'] ?? 'No letterhead') ?><?php if ($doc['client_phone']): ?> · <?= h($doc['client_phone']) ?><?php endif; ?></div>
   </div>
   <form method="post" action="action.php" class="status-form">

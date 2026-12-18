@@ -8,7 +8,7 @@ use Dompdf\Options;
 
 function render_document_html(array $doc, ?array $lh, bool $screen = false): string
 {
-    $totals = compute_totals($doc['items'] ?? [], (float) ($doc['discount'] ?? 0), (float) ($doc['tax_percent'] ?? 0));
+    $totals = compute_totals(($doc['table_mode'] ?? 'full') === 'rates' ? [] : ($doc['items'] ?? []), (float) ($doc['discount'] ?? 0), (float) ($doc['tax_percent'] ?? 0));
     ob_start();
     include APP_ROOT . '/templates/document.php';
     return (string) ob_get_clean();
@@ -25,6 +25,7 @@ function sample_document(?array $svc = null): array
         'doc_date' => date('Y-m-d'), 'title' => $svc['title'] ?? 'Quotation for Roof Waterproofing',
         'rate_label' => $svc['rate_label'] ?? 'Rate sq ft', 'qty_label' => $svc['qty_label'] ?? 'Area (sq ft)',
         'items' => [['desc' => $svc['item_description'] ?? 'Roof Waterproofing', 'qty' => 1000, 'rate' => $rate, 'amount' => 1000 * $rate]],
+        'desc_label' => $svc['desc_label'] ?? '', 'table_mode' => $svc['table_mode'] ?? 'full', 'show_total' => $svc['show_total'] ?? 1,
         'sections' => $svc['sections'] ?? [], 'discount' => 0, 'tax_percent' => 0, 'total_note' => 'Cost is without tax.', 'show_words' => 0,
     ];
 }
@@ -37,12 +38,14 @@ function document_from_post(): array
         'doc_type'       => in_array($_POST['doc_type'] ?? '', doc_types(), true) ? $_POST['doc_type'] : 'Quotation',
         'letterhead_id'  => (int) ($_POST['letterhead_id'] ?? 0),
         'service_id'     => (int) ($_POST['service_id'] ?? 0),
+        'client_id'      => (int) ($_POST['client_id'] ?? 0),
         'client_name'    => trim((string) ($_POST['client_name'] ?? '')),
         'client_address' => trim(str_replace("\r", '', (string) ($_POST['client_address'] ?? ''))),
         'client_phone'   => trim((string) ($_POST['client_phone'] ?? '')),
         'doc_date'       => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_POST['doc_date'] ?? '')) ? $_POST['doc_date'] : date('Y-m-d'),
         'title'          => trim((string) ($_POST['title'] ?? '')),
         'rate_label'     => trim((string) ($_POST['rate_label'] ?? '')),
+        'desc_label'     => trim((string) ($_POST['desc_label'] ?? '')),
         'qty_label'      => trim((string) ($_POST['qty_label'] ?? '')),
         'items'          => items_from_post(),
         'sections'       => sections_from_post(),
@@ -50,6 +53,8 @@ function document_from_post(): array
         'tax_percent'    => (float) ($_POST['tax_percent'] ?? 0),
         'total_note'     => trim((string) ($_POST['total_note'] ?? '')),
         'show_words'     => !empty($_POST['show_words']) ? 1 : 0,
+        'table_mode'     => in_array($_POST['table_mode'] ?? '', ['full', 'rates', 'lump'], true) ? $_POST['table_mode'] : 'full',
+        'show_total'     => !empty($_POST['show_total']) ? 1 : 0,
         'status'         => isset(status_labels()[$_POST['status'] ?? '']) ? $_POST['status'] : 'draft',
     ];
 }
