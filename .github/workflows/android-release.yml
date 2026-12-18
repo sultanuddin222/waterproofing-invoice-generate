@@ -1,9 +1,11 @@
 name: Android app release
 
 # Builds the Android app and publishes it as a GitHub Release, which is where
-# Obtainium looks for updates. It runs only when you push a version tag such as
-# v1.0.0, or when you press "Run workflow" on the Actions tab. Normal code pushes
-# never build or publish an APK.
+# Obtainium looks for updates. It runs by itself whenever the app's code under
+# android/ changes on main, and never for website changes (the app just shows the
+# live website, so website updates reach the app without a new APK). Each release
+# gets the next version automatically (1.0.1, 1.0.2, ...). You can also press
+# "Run workflow" on the Actions tab to publish one by hand.
 #
 # One repository secret is needed (Settings > Secrets and variables > Actions):
 #   ANDROID_SIGNING_PASSWORD   a long password you choose (16+ characters).
@@ -15,13 +17,20 @@ name: Android app release
 
 on:
   push:
-    tags: ['v*']
-  # Or press "Run workflow" on the Actions tab and type a version such as 1.0.0.
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '!android/signing/**'
+      - '.github/workflows/android-release.yml'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to publish, for example 1.0.0'
-        required: true
+        description: 'Optional: a version such as 1.1.0 (leave empty to use the next number)'
+        required: false
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -44,16 +53,14 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
-      - name: Work out the version from the tag
+      - name: Work out the version
         id: ver
         env:
           VERSION_INPUT: ${{ inputs.version }}
         run: |
-          tag="${VERSION_INPUT:-$GITHUB_REF_NAME}"
-          name="${tag#v}"
-          IFS='.' read -r major minor patch <<< "${name%%-*}"
-          code=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))
-          if [ "$code" -lt 1 ]; then echo "Tag $tag is not like v1.2.3"; exit 1; fi
+          code="${{ github.run_number }}"
+          name="${VERSION_INPUT#v}"
+          if [ -z "$name" ]; then name="1.0.${code}"; fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
