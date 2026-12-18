@@ -29,10 +29,11 @@ Instead of uploading ZIPs, GitHub can copy the app to your hosting over FTP ever
 
 1. cPanel › **FTP Accounts**: create an FTP account (or use your main one). Note the server name shown under *Configure FTP Client* (often `ftp.yourdomain.com`).
 2. GitHub › this repository › **Settings › Secrets and variables › Actions › New repository secret**. Add:
-   - `FTP_SERVER` – e.g. `ftp.yourdomain.com`
+   - `FTP_SERVER` – e.g. `ftp.yourdomain.com`, or the server's IP address if your domain is behind Cloudflare
    - `FTP_USERNAME` – the FTP user, e.g. `deploy@yourdomain.com`
    - `FTP_PASSWORD` – its password
-   - `FTP_SERVER_DIR` – the folder, ending with `/`, relative to where that FTP account starts. For your main cPanel account that is usually `public_html/` (or `public_html/quotes/`). If the FTP account was created with its own folder, use `./`.
+   - `FTP_SERVER_DIR` (optional) – the folder, ending with `/`, relative to where that FTP account starts. Leave it out if the FTP account already opens in the app's folder (for example an account created for a subdomain). For your main cPanel account it is usually `public_html/`.
+   - `FTP_PORT` (optional) – only if your host uses a port other than 21.
    - Optional `FTP_PROTOCOL` – leave it out to use encrypted FTPS; set it to `ftp` only if your host doesn't support FTPS.
 3. GitHub › **Actions › Deploy to cPanel › Run workflow** for the first upload (the first one sends everything and takes a few minutes). After that every change to `main` deploys by itself.
 

@@ -8,8 +8,9 @@ name: Deploy to cPanel
 #   FTP_SERVER      e.g. ftp.yourdomain.com
 #   FTP_USERNAME    the FTP account from cPanel > FTP Accounts
 #   FTP_PASSWORD    that account's password
-#   FTP_SERVER_DIR  folder to deploy into, ending with a slash, e.g. public_html/ or public_html/quotes/
 # Optional:
+#   FTP_SERVER_DIR  folder to deploy into, ending with a slash (default ./ = where the FTP account starts)
+#   FTP_PORT        default 21
 #   FTP_PROTOCOL    ftps (default) or ftp if your host does not support FTPS
 
 on:
@@ -38,7 +39,8 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          server-dir: ${{ secrets.FTP_SERVER_DIR }}
+          port: ${{ secrets.FTP_PORT || 21 }}
+          server-dir: ${{ secrets.FTP_SERVER_DIR || './' }}
           protocol: ${{ secrets.FTP_PROTOCOL || 'ftps' }}
           # Shared-hosting FTPS certificates are often issued for the server's
           # hostname, not your domain; accept them so the upload stays encrypted.
