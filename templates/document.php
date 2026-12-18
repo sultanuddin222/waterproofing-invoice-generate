@@ -57,10 +57,12 @@ $lines = function (string $body): array {
 ?><!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
+<?php if (!$screen): // the on-screen preview uses Calibri/system fonts instead of downloading 1.3 MB of font files ?>
 @font-face { font-family: 'Carlito'; font-weight: normal; src: url('<?= h($font) ?>Carlito-Regular.ttf') format('truetype'); }
 @font-face { font-family: 'Carlito'; font-weight: bold; src: url('<?= h($font) ?>Carlito-Bold.ttf') format('truetype'); }
+<?php endif; ?>
 @page { size: <?= $paper[0] ?>mm <?= $paper[1] ?>mm; margin: <?= $mt ?>mm <?= $mr ?>mm <?= $mb ?>mm <?= $ml ?>mm; }
-body { font-family: 'Carlito', 'DejaVu Sans', sans-serif; font-size: 11pt; color: #111; line-height: 1.18; }
+body { font-family: 'Carlito', Calibri, 'DejaVu Sans', Arial, sans-serif; font-size: 11pt; color: #111; line-height: 1.18; }
 #bg { position: fixed; top: -<?= $mt ?>mm; left: -<?= $ml ?>mm; width: <?= $paper[0] ?>mm; height: <?= $paper[1] ?>mm; z-index: -10; }
 #bg img { width: <?= $paper[0] ?>mm; height: <?= $paper[1] ?>mm; }
 <?php if ($screen): ?>

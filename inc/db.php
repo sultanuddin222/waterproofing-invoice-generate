@@ -17,14 +17,30 @@ function db(): PDO
             mkdir($dir, 0755, true);
         }
         $pdo = new PDO('sqlite:' . $CONFIG['sqlite_path']);
-        $pdo->exec('PRAGMA foreign_keys = ON');
-        $pdo->exec('PRAGMA journal_mode = WAL');
+        $pdo->exec('PRAGMA busy_timeout = 5000');
     }
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-    migrate($pdo);
+    // Check and upgrade the tables only when the app's schema version changed, not on every page.
+    $ver = null;
+    try {
+        $ver = $pdo->query("SELECT v FROM settings WHERE k = 'schema_version'")->fetchColumn();
+    } catch (PDOException $e) {
+        $ver = false;
+    }
+    if ((string) $ver !== SCHEMA_VERSION) {
+        if (!is_mysql()) {
+            $pdo->exec('PRAGMA journal_mode = WAL');
+        }
+        migrate($pdo);
+        $pdo->prepare('DELETE FROM settings WHERE k = ?')->execute(['schema_version']);
+        $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?)')->execute(['schema_version', SCHEMA_VERSION]);
+    }
     return $pdo;
 }
+
+/** Bump this whenever migrate() learns something new. */
+const SCHEMA_VERSION = '3';
 
 function is_mysql(): bool
 {

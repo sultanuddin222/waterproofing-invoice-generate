@@ -83,7 +83,7 @@ include __DIR__ . '/templates/header.php';
       <?php foreach ($lhs as $l): ?>
       <label class="lh-opt">
         <input type="radio" name="letterhead_id" value="<?= (int) $l['id'] ?>" <?= (int) $doc['letterhead_id'] === (int) $l['id'] ? 'checked' : '' ?>>
-        <span class="lh-thumb" style="<?= $l['bg_image'] ? "background-image:url('" . h($l['bg_image']) . "')" : '' ?>"></span>
+        <span class="lh-thumb" style="<?= $l['bg_image'] ? "background-image:url('" . h(lh_thumb($l['bg_image'])) . "')" : '' ?>"></span>
         <span class="lh-name"><?= h($l['name']) ?></span>
       </label>
       <?php endforeach; ?>

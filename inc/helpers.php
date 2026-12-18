@@ -341,3 +341,42 @@ function doc_amount_label(array $doc): string
     }
     return currency() . ' ' . money($doc['total'] ?? 0);
 }
+
+/**
+ * Small preview of a letterhead's top part (about 30 KB instead of 100-150 KB),
+ * made once with GD and kept in uploads/letterheads/thumbs/. Falls back to the full image.
+ */
+function lh_thumb(?string $rel): string
+{
+    $rel = (string) $rel;
+    if ($rel === '' || !is_file(APP_ROOT . '/' . $rel)) {
+        return $rel;
+    }
+    $thumbRel = 'uploads/letterheads/thumbs/' . pathinfo($rel, PATHINFO_FILENAME) . '-' . substr(md5($rel . filemtime(APP_ROOT . '/' . $rel)), 0, 8) . '.jpg';
+    $thumb = APP_ROOT . '/' . $thumbRel;
+    if (is_file($thumb)) {
+        return $thumbRel;
+    }
+    if (!function_exists('imagecreatefromstring')) {
+        return $rel;
+    }
+    $src = @imagecreatefromstring((string) file_get_contents(APP_ROOT . '/' . $rel));
+    if (!$src) {
+        return $rel;
+    }
+    $w = imagesx($src);
+    $hgt = imagesy($src);
+    $cropH = (int) round($hgt * 0.42);
+    $tw = 420;
+    $th = (int) round($cropH * $tw / $w);
+    $dst = imagecreatetruecolor($tw, $th);
+    imagefill($dst, 0, 0, imagecolorallocate($dst, 255, 255, 255));
+    imagecopyresampled($dst, $src, 0, 0, 0, 0, $tw, $th, $w, $cropH);
+    if (!is_dir(dirname($thumb))) {
+        @mkdir(dirname($thumb), 0755, true);
+    }
+    $ok = @imagejpeg($dst, $thumb, 78);
+    imagedestroy($src);
+    imagedestroy($dst);
+    return $ok ? $thumbRel : $rel;
+}

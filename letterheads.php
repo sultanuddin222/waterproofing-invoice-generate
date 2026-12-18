@@ -158,7 +158,7 @@ if ($edit !== null):
 <div class="lh-grid">
 <?php foreach ($all as $l): ?>
   <div class="card lh-card <?= $l['active'] ? '' : 'inactive' ?>">
-    <a href="letterheads.php?edit=<?= (int) $l['id'] ?>" class="lh-big small" style="<?= $l['bg_image'] ? "background-image:url('" . h($l['bg_image']) . "')" : '' ?>"></a>
+    <a href="letterheads.php?edit=<?= (int) $l['id'] ?>" class="lh-big small" style="<?= $l['bg_image'] ? "background-image:url('" . h(lh_thumb($l['bg_image'])) . "')" : '' ?>"></a>
     <div class="lh-info">
       <b><?= h($l['name']) ?></b>
       <span class="muted small"><?= strtoupper(h($l['paper'])) ?><?= $l['signer_name'] ? ' · ' . h($l['signer_name']) : '' ?><?= $l['active'] ? '' : ' · hidden' ?></span>
