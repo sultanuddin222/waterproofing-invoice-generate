@@ -252,7 +252,23 @@
 
   /* ---------- Share page ---------- */
   var share = $('#share');
-  if (share) {
+  var nativeApp = window.QuotationsApp;
+  if (share && nativeApp) {
+    // Inside the Android app: the app downloads the PDF and opens the phone's share menu itself.
+    var abs = function (u) { return new URL(u, location.href).href; };
+    $('[data-hint]', share).textContent = '“Send PDF” opens the share menu: pick WhatsApp, then the contact. “Send link” opens the client’s chat directly with a link to the PDF.';
+    $('[data-act="share-file"]', share).addEventListener('click', function () {
+      nativeApp.sharePdf(abs(share.dataset.pdf), share.dataset.filename, share.dataset.msg);
+      var fd = new FormData();
+      fd.append('_csrf', $('meta[name=csrf]').content);
+      fd.append('id', share.dataset.id);
+      fd.append('do', 'status');
+      fd.append('status', 'sent');
+      fd.append('ajax', '1');
+      var sel = $('.status-form select');
+      if (sel && sel.value === 'draft') { sel.value = 'sent'; fetch('action.php', { method: 'POST', body: fd }); }
+    });
+  } else if (share) {
     var pdfFile = null;
     var hint = $('[data-hint]', share);
     var btn = $('[data-act="share-file"]', share);

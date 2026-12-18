@@ -39,14 +39,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 ?><!DOCTYPE html>
-<html lang="en"><head>
+<html lang="en"<?= in_app() ? ' class="in-app"' : '' ?>><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f4c81">
 <title><?= $setup ? 'Set up' : 'Sign in' ?> · <?= h(app_name()) ?></title>
 <link rel="manifest" href="manifest.php">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/app.css?v=7">
+<link rel="stylesheet" href="assets/app.css?v=8">
 </head>
 <body class="auth">
 <form method="post" class="card auth-card">
