@@ -23,6 +23,22 @@ Needs PHP 8.1 or newer (cPanel › *Select PHP Version* or *MultiPHP Manager*), 
 
 Use **https** (cPanel › *SSL/TLS Status* › AutoSSL), because phones only allow sharing files to WhatsApp from secure sites.
 
+### Automatic deploy from GitHub (optional)
+
+Instead of uploading ZIPs, GitHub can copy the app to your hosting over FTP every time the code on `main` changes.
+
+1. cPanel › **FTP Accounts**: create an FTP account (or use your main one). Note the server name shown under *Configure FTP Client* (often `ftp.yourdomain.com`).
+2. GitHub › this repository › **Settings › Secrets and variables › Actions › New repository secret**. Add:
+   - `FTP_SERVER` – e.g. `ftp.yourdomain.com`, or the server's IP address if your domain is behind Cloudflare
+   - `FTP_USERNAME` – the FTP user, e.g. `deploy@yourdomain.com`
+   - `FTP_PASSWORD` – its password
+   - `FTP_SERVER_DIR` (optional) – the folder, ending with `/`, relative to where that FTP account starts. Leave it out if the FTP account already opens in the app's folder (for example an account created for a subdomain). For your main cPanel account it is usually `public_html/`.
+   - `FTP_PORT` (optional) – only if your host uses a port other than 21.
+   - Optional `FTP_PROTOCOL` – leave it out to use encrypted FTPS; set it to `ftp` only if your host doesn't support FTPS.
+3. GitHub › **Actions › Deploy to cPanel › Run workflow** for the first upload (the first one sends everything and takes a few minutes). After that every change to `main` deploys by itself.
+
+The deploy never touches `config.php`, the database in `data/`, or images you upload in the app. It keeps a small `.ftp-deploy-sync-state.json` file on the server to know what changed; leave it there.
+
 ### Using MySQL instead of SQLite (optional)
 
 SQLite needs no setup and is fine for thousands of quotations. If you prefer MySQL:
