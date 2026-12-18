@@ -2,7 +2,7 @@ name: Android app release
 
 # Builds the Android app and publishes it as a GitHub Release, which is where
 # Obtainium looks for updates. It runs only when you push a version tag such as
-# v1.0.0 (or create a release with a new v... tag on GitHub). Normal code pushes
+# v1.0.0, or when you press "Run workflow" on the Actions tab. Normal code pushes
 # never build or publish an APK.
 #
 # One repository secret is needed (Settings > Secrets and variables > Actions):
@@ -16,6 +16,12 @@ name: Android app release
 on:
   push:
     tags: ['v*']
+  # Or press "Run workflow" on the Actions tab and type a version such as 1.0.0.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish, for example 1.0.0'
+        required: true
 
 permissions:
   contents: write
@@ -40,8 +46,10 @@ jobs:
 
       - name: Work out the version from the tag
         id: ver
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
         run: |
-          tag="${GITHUB_REF_NAME}"
+          tag="${VERSION_INPUT:-$GITHUB_REF_NAME}"
           name="${tag#v}"
           IFS='.' read -r major minor patch <<< "${name%%-*}"
           code=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))
@@ -90,10 +98,13 @@ jobs:
           test -f "$apk" || { echo "::error::Signed APK was not produced"; exit 1; }
           "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner verify "$apk"
           mkdir -p dist
-          cp "$apk" "dist/Quotations-${GITHUB_REF_NAME}.apk"
+          cp "$apk" "dist/Quotations-v${{ steps.ver.outputs.name }}.apk"
 
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.name }}
+          name: Quotations app v${{ steps.ver.outputs.name }}
+          target_commitish: ${{ github.sha }}
           files: dist/*.apk
           generate_release_notes: true
