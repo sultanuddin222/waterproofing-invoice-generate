@@ -13,8 +13,8 @@ if ($id && !$doc) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
     $data = document_from_post();
-    if ($data['client_name'] === '') {
-        $error = 'Please enter the client name.';
+    if ($data['client_name'] === '' && $data['client_phone'] === '' && $data['client_address'] === '') {
+        $error = 'Enter at least one customer detail: name, phone number or address.';
         $doc = array_merge($doc ?? [], $data);
     } else {
         if ($data['title'] === '') {
@@ -39,24 +39,30 @@ if (!$doc) {
         'title' => '', 'rate_label' => 'Rate sq ft', 'qty_label' => 'Area (sq ft)',
         'items' => [['desc' => '', 'qty' => '', 'rate' => '', 'amount' => '']],
         'sections' => [], 'discount' => 0, 'tax_percent' => 0, 'total_note' => 'Cost is without tax.',
-        'show_words' => 0, 'status' => 'draft', 'doc_no' => '',
+        'show_words' => 0, 'status' => 'draft', 'doc_no' => '', 'table_mode' => 'full', 'show_total' => 1, 'client_id' => 0,
     ];
+}
+// "New quotation for this customer" from the Customers page.
+if (!$id && !empty($_GET['client']) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    $c = client((int) $_GET['client']);
+    if ($c) {
+        $doc['client_id'] = (int) $c['id'];
+        $doc['client_name'] = (string) $c['name'];
+        $doc['client_phone'] = (string) $c['phone'];
+        $doc['client_address'] = (string) $c['address'];
+        if ($c['letterhead_id']) {
+            $doc['letterhead_id'] = (int) $c['letterhead_id'];
+        }
+    }
 }
 if (!$doc['items']) {
     $doc['items'] = [['desc' => '', 'qty' => '', 'rate' => '', 'amount' => '']];
 }
 
-// Past clients for auto-fill (latest details per name).
-$clients = [];
-foreach (db()->query('SELECT client_name, client_address, client_phone FROM documents WHERE deleted_at IS NULL AND client_name <> \'\' ORDER BY id DESC LIMIT 1000')->fetchAll() as $c) {
-    $key = mb_strtolower(trim($c['client_name']));
-    if (!isset($clients[$key])) {
-        $clients[$key] = ['name' => $c['client_name'], 'address' => $c['client_address'], 'phone' => $c['client_phone']];
-    }
-}
+$clients = clients_by_letterhead();
 $svcJson = [];
 foreach ($svcs as $s) {
-    $svcJson[$s['id']] = ['title' => $s['title'], 'desc' => $s['item_description'], 'rate' => (float) $s['default_rate'], 'rate_label' => $s['rate_label'], 'qty_label' => $s['qty_label'], 'sections' => $s['sections']];
+    $svcJson[$s['id']] = ['desc_label' => (string) ($s['desc_label'] ?? ''), 'mode' => $s['table_mode'] ?: 'full', 'total' => (int) ($s['show_total'] ?? 1), 'title' => $s['title'], 'desc' => $s['item_description'], 'rate' => (float) $s['default_rate'], 'rate_label' => $s['rate_label'], 'qty_label' => $s['qty_label'], 'sections' => $s['sections']];
 }
 
 $pageTitle = $id ? 'Edit ' . ($doc['doc_no'] ?? '') : 'New quotation';
@@ -100,9 +106,15 @@ include __DIR__ . '/templates/header.php';
   </section>
 
   <section class="card">
-    <h2>Client</h2>
-    <label>Name<input name="client_name" id="clientName" list="clientList" value="<?= h($doc['client_name']) ?>" placeholder="Mr Farhan Sultan" required></label>
-    <datalist id="clientList"><?php foreach ($clients as $c): ?><option value="<?= h($c['name']) ?>"><?php endforeach; ?></datalist>
+    <h2>Customer</h2>
+    <input type="hidden" name="client_id" id="clientId" value="<?= (int) ($doc['client_id'] ?? 0) ?>">
+    <div class="cust-search">
+      <input type="search" id="custSearch" placeholder="Search this company's saved customers…" aria-label="Search saved customers" autocomplete="off">
+      <div class="cust-results" id="custResults" hidden></div>
+    </div>
+    <div class="cust-picked" id="custPicked" hidden><span>✓ Saved customer. Changes here update their details.</span><button type="button" class="mini" id="custNew">New customer</button></div>
+    <p class="muted small">Fill in at least one: name, number or address. New customers are saved under the letterhead you picked.</p>
+    <label>Name<input name="client_name" id="clientName" value="<?= h($doc['client_name']) ?>" placeholder="Mr Farhan Sultan"></label>
     <label>WhatsApp number<input name="client_phone" id="clientPhone" type="tel" inputmode="tel" value="<?= h($doc['client_phone']) ?>" placeholder="0300 1234567"></label>
     <label>Address<textarea name="client_address" id="clientAddress" rows="2" placeholder="House / company, area&#10;Karachi"><?= h($doc['client_address']) ?></textarea></label>
   </section>
@@ -120,15 +132,24 @@ include __DIR__ . '/templates/header.php';
 
   <section class="card">
     <h2>Work and rates</h2>
+    <?php $tm = in_array($doc['table_mode'] ?? '', ['full', 'rates', 'lump'], true) ? $doc['table_mode'] : 'full'; ?>
+    <div class="seg seg-small" id="tableMode">
+      <label><input type="radio" name="table_mode" value="full" <?= $tm === 'full' ? 'checked' : '' ?>><span>Rate × Qty</span></label>
+      <label><input type="radio" name="table_mode" value="rates" <?= $tm === 'rates' ? 'checked' : '' ?>><span>Rates only</span></label>
+      <label><input type="radio" name="table_mode" value="lump" <?= $tm === 'lump' ? 'checked' : '' ?>><span>Amount only</span></label>
+    </div>
+    <p class="muted small mode-hint" data-hint-full>Rate × area or quantity = amount. Leave quantity empty on a line to show just its rate, e.g. for a product price list.</p>
+    <p class="muted small mode-hint" data-hint-rates>Only the rate is printed for each line: no area, amount or total.</p>
+    <p class="muted small mode-hint" data-hint-lump>Only a fixed amount per line, without rate or area.</p>
     <div id="items">
       <?php foreach ($doc['items'] as $it): ?>
       <div class="item">
         <div class="item-head"><span class="item-no"></span><button type="button" class="icon-btn" data-del-item title="Remove line">✕</button></div>
         <textarea name="item_desc[]" rows="1" placeholder="Work description, e.g. Roof Waterproofing"><?= h($it['desc']) ?></textarea>
         <div class="row3">
-          <label><span data-qty-label><?= h($doc['qty_label'] ?: 'Qty') ?></span><input name="item_qty[]" inputmode="decimal" value="<?= h(num_plain($it['qty'])) ?>" data-calc></label>
-          <label><span data-rate-label><?= h($doc['rate_label'] ?: 'Rate') ?></span><input name="item_rate[]" inputmode="decimal" value="<?= h(num_plain($it['rate'])) ?>" data-calc></label>
-          <label>Amount<input name="item_amount[]" inputmode="decimal" value="<?= h(num_plain($it['amount'])) ?>" data-amount></label>
+          <label data-col="qty"><span data-qty-label><?= h($doc['qty_label'] ?: 'Qty') ?></span><input name="item_qty[]" inputmode="decimal" value="<?= h(num_plain($it['qty'])) ?>" data-calc></label>
+          <label data-col="rate"><span data-rate-label><?= h($doc['rate_label'] ?: 'Rate') ?></span><input name="item_rate[]" inputmode="decimal" value="<?= h(num_plain($it['rate'])) ?>" data-calc></label>
+          <label data-col="amount">Amount<input name="item_amount[]" inputmode="decimal" value="<?= h(num_plain($it['amount'])) ?>" data-amount></label>
         </div>
       </div>
       <?php endforeach; ?>
@@ -136,12 +157,13 @@ include __DIR__ . '/templates/header.php';
     <button type="button" class="btn ghost" id="addItem">+ Add line</button>
     <details class="more">
       <summary>Column headings</summary>
+      <label>Description column<input name="desc_label" id="descLabel" value="<?= h($doc['desc_label'] ?? '') ?>" placeholder="Work Description"></label>
       <div class="row2">
         <label>Rate column<input name="rate_label" id="rateLabel" value="<?= h($doc['rate_label']) ?>" placeholder="Rate sq ft"></label>
         <label>Quantity column<input name="qty_label" id="qtyLabel" value="<?= h($doc['qty_label']) ?>" placeholder="Area (sq ft)"></label>
       </div>
-      <p class="muted small">Leave quantity and rate empty on every line for a lump-sum table (S.No, Description, Amount only).</p>
     </details>
+    <label class="check" data-col="amount"><input type="checkbox" name="show_total" value="1" id="showTotal" <?= !isset($doc['show_total']) || (int) $doc['show_total'] === 1 ? 'checked' : '' ?>> Show Total Amount at the bottom of the table</label>
     <div class="totals">
       <div class="row2">
         <label>Discount (<?= h(currency()) ?>)<input name="discount" id="discount" inputmode="decimal" value="<?= h(num_plain($doc['discount']) ?: '') ?>" placeholder="0"></label>
@@ -175,9 +197,9 @@ include __DIR__ . '/templates/header.php';
     <div class="item-head"><span class="item-no"></span><button type="button" class="icon-btn" data-del-item title="Remove line">✕</button></div>
     <textarea name="item_desc[]" rows="1" placeholder="Work description"></textarea>
     <div class="row3">
-      <label><span data-qty-label>Qty</span><input name="item_qty[]" inputmode="decimal" data-calc></label>
-      <label><span data-rate-label>Rate</span><input name="item_rate[]" inputmode="decimal" data-calc></label>
-      <label>Amount<input name="item_amount[]" inputmode="decimal" data-amount></label>
+      <label data-col="qty"><span data-qty-label>Qty</span><input name="item_qty[]" inputmode="decimal" data-calc></label>
+      <label data-col="rate"><span data-rate-label>Rate</span><input name="item_rate[]" inputmode="decimal" data-calc></label>
+      <label data-col="amount">Amount<input name="item_amount[]" inputmode="decimal" data-amount></label>
     </div>
   </div>
 </template>
@@ -191,7 +213,7 @@ include __DIR__ . '/templates/header.php';
 <script>
 window.APP = {
   services: <?= json_encode($svcJson, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
-  clients: <?= json_encode(array_values($clients), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
+  clients: <?= json_encode((object) $clients, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
   currency: <?= json_encode(currency()) ?>,
   isNew: <?= $id ? 'false' : 'true' ?>
 };

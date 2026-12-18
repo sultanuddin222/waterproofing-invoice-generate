@@ -132,7 +132,12 @@
       prevSvc = svcSel.value;
       var type = (form.querySelector('[name=doc_type]:checked') || {}).value || 'Quotation';
       $('#docTitle').value = (s.title || '').replace(/^(Quotation|Bill|Invoice)s?\b/i, type);
+      var mr = form.querySelector('[name=table_mode][value="' + (s.mode || 'full') + '"]');
+      if (mr) mr.checked = true;
+      $('#showTotal').checked = s.total !== 0;
+      if (window.__applyMode) window.__applyMode();
       $('#rateLabel').value = s.rate_label || '';
+      $('#descLabel').value = s.desc_label || '';
       $('#qtyLabel').value = s.qty_label || '';
       var first = $('.item', items);
       var qty = first ? num($('[name="item_qty[]"]', first).value) : null;
@@ -158,15 +163,59 @@
       });
     });
 
-    // Fill address and phone for a client you have used before.
-    var cName = $('#clientName');
-    cName.addEventListener('change', function () {
-      var v = cName.value.trim().toLowerCase();
-      var c = APP.clients.filter(function (x) { return x.name.trim().toLowerCase() === v; })[0];
+    // Saved customers: one list per letterhead (each letterhead is its own company).
+    var cSearch = $('#custSearch'), cResults = $('#custResults'), cId = $('#clientId'), cPicked = $('#custPicked');
+    var currentLh = function () { var r = form.querySelector('[name=letterhead_id]:checked'); return r ? r.value : '0'; };
+    var listFor = function () { return (APP.clients[currentLh()] || []); };
+    var esc = function (t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
+    var showPicked = function () { cPicked.hidden = !(cId.value && cId.value !== '0'); };
+    var renderResults = function () {
+      var q = cSearch.value.trim().toLowerCase(), qd = q.replace(/\D+/g, '');
+      var list = listFor().filter(function (c) {
+        if (!q) return true;
+        return (c.name || '').toLowerCase().indexOf(q) >= 0 || (c.address || '').toLowerCase().indexOf(q) >= 0
+          || (qd.length >= 3 && (c.phone || '').replace(/\D+/g, '').indexOf(qd) >= 0);
+      }).slice(0, 8);
+      if (!list.length) {
+        cResults.innerHTML = '<div class="cust-empty">' + (listFor().length ? 'No saved customer matches.' : 'No saved customers for this letterhead yet. Type the details below; they are saved when you save.') + '</div>';
+      } else {
+        cResults.innerHTML = list.map(function (c) {
+          var sub = [c.phone, (c.address || '').split('\n')[0]].filter(Boolean).join(' · ');
+          return '<button type="button" data-cid="' + c.id + '"><b>' + esc(c.name || c.phone || (c.address || '').split('\n')[0] || '(no details)') + '</b>' + (sub ? '<span>' + esc(sub) + '</span>' : '') + '</button>';
+        }).join('');
+      }
+      cResults.hidden = false;
+    };
+    cSearch.addEventListener('input', renderResults);
+    cSearch.addEventListener('focus', renderResults);
+    document.addEventListener('click', function (e) { if (!e.target.closest('.cust-search')) cResults.hidden = true; });
+    cResults.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-cid]');
+      if (!b) return;
+      var c = listFor().filter(function (x) { return String(x.id) === b.dataset.cid; })[0];
       if (!c) return;
-      if (!$('#clientAddress').value.trim()) { $('#clientAddress').value = c.address || ''; autosize($('#clientAddress')); }
-      if (!$('#clientPhone').value.trim()) $('#clientPhone').value = c.phone || '';
+      cId.value = c.id;
+      $('#clientName').value = c.name || '';
+      $('#clientPhone').value = c.phone || '';
+      $('#clientAddress').value = c.address || '';
+      autosize($('#clientAddress'));
+      cSearch.value = '';
+      cResults.hidden = true;
+      showPicked(); markDirty();
     });
+    $('#custNew').addEventListener('click', function () {
+      cId.value = '0';
+      ['#clientName', '#clientPhone', '#clientAddress'].forEach(function (s) { $(s).value = ''; });
+      showPicked();
+      $('#clientName').focus();
+    });
+    $$('[name=letterhead_id]', form).forEach(function (r) {
+      r.addEventListener('change', function () {
+        // A customer picked under another company becomes a new customer of this one on save.
+        cId.value = '0'; showPicked(); cResults.hidden = true;
+      });
+    });
+    showPicked();
 
     // Preview without saving.
     var modal = $('#previewModal');
@@ -186,6 +235,17 @@
       modal.hidden = true;
       document.body.style.overflow = '';
     });
+
+    // Table type and total switch decide which inputs are shown.
+    var applyMode = function () {
+      var m = (form.querySelector('[name=table_mode]:checked') || {}).value || 'full';
+      form.dataset.mode = m;
+      form.dataset.total = $('#showTotal').checked ? '1' : '0';
+    };
+    $$('[name=table_mode]', form).forEach(function (r) { r.addEventListener('change', applyMode); });
+    $('#showTotal').addEventListener('change', applyMode);
+    window.__applyMode = applyMode;
+    applyMode();
 
     renumber(); syncLabels(); recalc();
   }

@@ -17,8 +17,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($do === 'copy' && $id) {
         $s = service($id);
         if ($s) {
-            $pdo->prepare('INSERT INTO services (name, title, item_description, rate_label, qty_label, default_rate, sections, sort_order, active, created_at) VALUES (?,?,?,?,?,?,?,?,1,?)')
-                ->execute([$s['name'] . ' (copy)', $s['title'], $s['item_description'], $s['rate_label'], $s['qty_label'], $s['default_rate'], json_encode($s['sections'], JSON_UNESCAPED_UNICODE), $s['sort_order'], date('Y-m-d H:i:s')]);
+            $pdo->prepare('INSERT INTO services (name, title, item_description, rate_label, desc_label, qty_label, default_rate, sections, table_mode, show_total, sort_order, active, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?)')
+                ->execute([$s['name'] . ' (copy)', $s['title'], $s['item_description'], $s['rate_label'], $s['desc_label'] ?? '', $s['qty_label'], $s['default_rate'], json_encode($s['sections'], JSON_UNESCAPED_UNICODE), $s['table_mode'] ?: 'full', (int) $s['show_total'], $s['sort_order'], date('Y-m-d H:i:s')]);
             redirect('services.php?edit=' . (int) $pdo->lastInsertId());
         }
     }
@@ -27,9 +27,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'title'            => trim((string) $_POST['title']),
         'item_description' => trim((string) $_POST['item_description']),
         'rate_label'       => trim((string) $_POST['rate_label']),
+        'desc_label'       => trim((string) ($_POST['desc_label'] ?? '')),
         'qty_label'        => trim((string) $_POST['qty_label']),
         'default_rate'     => (float) str_replace(',', '', (string) $_POST['default_rate']),
         'sections'         => json_encode(sections_from_post(), JSON_UNESCAPED_UNICODE),
+        'table_mode'       => in_array($_POST['table_mode'] ?? '', ['full', 'rates', 'lump'], true) ? $_POST['table_mode'] : 'full',
+        'show_total'       => !empty($_POST['show_total']) ? 1 : 0,
         'active'           => !empty($_POST['active']) ? 1 : 0,
         'sort_order'       => (int) $_POST['sort_order'],
     ];
@@ -54,7 +57,7 @@ if ($edit !== null):
     $s = $edit === 'new' ? null : service((int) $edit);
     $s = $s ?: ['id' => 0, 'name' => '', 'title' => 'Quotation for ', 'item_description' => '', 'rate_label' => 'Rate sq ft', 'qty_label' => 'Area (sq ft)', 'default_rate' => 0,
         'sections' => [['heading' => 'Steps for Waterproofing', 'style' => 'bullets', 'body' => ''], ['heading' => 'Payment Schedule', 'style' => 'text', 'body' => ''], ['heading' => 'Warranty of Work', 'style' => 'text', 'body' => '']],
-        'active' => 1, 'sort_order' => 0];
+        'active' => 1, 'sort_order' => 0, 'table_mode' => 'full', 'show_total' => 1];
 ?>
 <p><a href="services.php">‹ All services</a></p>
 <h1 class="page-title"><?= $s['id'] ? 'Edit service' : 'Add service' ?></h1>
@@ -66,10 +69,19 @@ if ($edit !== null):
     <label>Title on the page<input name="title" value="<?= h($s['title']) ?>" placeholder="Quotation for Roof Waterproofing"></label>
     <p class="muted small">When you make a Bill from a quotation, the word “Quotation” in the title changes to “Bill” by itself.</p>
     <label>Line description<input name="item_description" value="<?= h($s['item_description']) ?>" placeholder="Roof Waterproofing"></label>
+    <label>Description column heading<input name="desc_label" value="<?= h($s['desc_label'] ?? '') ?>" placeholder="Work Description"></label>
     <div class="row3">
       <label>Default rate<input name="default_rate" inputmode="decimal" value="<?= h(num_plain($s['default_rate']) ?: '') ?>"></label>
       <label>Rate column<input name="rate_label" value="<?= h($s['rate_label']) ?>"></label>
       <label>Qty column<input name="qty_label" value="<?= h($s['qty_label']) ?>"></label>
+    </div>
+    <div class="row2">
+      <label>Table type<select name="table_mode">
+        <option value="full" <?= ($s['table_mode'] ?: 'full') === 'full' ? 'selected' : '' ?>>Rate × Qty = Amount</option>
+        <option value="rates" <?= $s['table_mode'] === 'rates' ? 'selected' : '' ?>>Rates only (no area, no total)</option>
+        <option value="lump" <?= $s['table_mode'] === 'lump' ? 'selected' : '' ?>>Amount only</option>
+      </select></label>
+      <label class="check"><input type="checkbox" name="show_total" value="1" <?= (int) ($s['show_total'] ?? 1) === 1 ? 'checked' : '' ?>> Show Total Amount</label>
     </div>
   </section>
   <section class="card">

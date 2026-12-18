@@ -66,6 +66,7 @@ include __DIR__ . '/templates/header.php';
 
 <div class="linkcards">
   <a class="card" href="letterheads.php"><b>Letterheads</b><span class="muted small">Add or change company letterheads, signatures and margins</span></a>
+  <a class="card" href="customers.php"><b>Customers</b><span class="muted small">Saved customers of each company</span></a>
   <a class="card" href="services.php"><b>Services</b><span class="muted small">Roof, bathroom, tank… titles, rates and step lists</span></a>
 </div>
 
