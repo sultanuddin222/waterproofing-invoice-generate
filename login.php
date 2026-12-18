@@ -46,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <title><?= $setup ? 'Set up' : 'Sign in' ?> · <?= h(app_name()) ?></title>
 <link rel="manifest" href="manifest.php">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/app.css?v=5">
+<link rel="stylesheet" href="assets/app.css?v=6">
 </head>
 <body class="auth">
 <form method="post" class="card auth-card">
