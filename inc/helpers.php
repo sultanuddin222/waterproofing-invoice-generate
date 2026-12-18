@@ -380,3 +380,9 @@ function lh_thumb(?string $rel): string
     imagedestroy($dst);
     return $ok ? $thumbRel : $rel;
 }
+
+/** True when the page is shown inside the Android app (it adds "QuotationsApp" to its user agent). */
+function in_app(): bool
+{
+    return str_contains($_SERVER['HTTP_USER_AGENT'] ?? '', 'QuotationsApp/');
+}

@@ -226,3 +226,9 @@ body.auth { display: flex; align-items: center; justify-content: center; min-hei
 .auth-card { width: 100%; max-width: 380px; }
 .auth-card h1 { margin: .3rem 0 1rem; }
 .auth-logo { width: 54px; height: 54px; }
+
+/* Inside the Android app: behave like an app, not a web page. */
+.in-app, .in-app * { -webkit-tap-highlight-color: transparent; }
+.in-app body { overscroll-behavior-y: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.in-app input, .in-app textarea, .in-app select, .in-app [contenteditable] { -webkit-user-select: text; user-select: text; }
+.in-app .btn:active, .in-app .tabbar a:active, .in-app .topnav a:active { opacity: .65; }

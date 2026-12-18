@@ -1,0 +1,99 @@
+name: Android app release
+
+# Builds the Android app and publishes it as a GitHub Release, which is where
+# Obtainium looks for updates. It runs only when you push a version tag such as
+# v1.0.0 (or create a release with a new v... tag on GitHub). Normal code pushes
+# never build or publish an APK.
+#
+# One repository secret is needed (Settings > Secrets and variables > Actions):
+#   ANDROID_SIGNING_PASSWORD   a long password you choose (16+ characters).
+#
+# The first release creates the app's signing key, locks it with that password
+# and saves it in the repo as android/signing/release.jks.enc. Every later
+# release reuses it, because Android only installs updates signed with the same
+# key. Keep the password safe and never delete that file.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Work out the version from the tag
+        id: ver
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          name="${tag#v}"
+          IFS='.' read -r major minor patch <<< "${name%%-*}"
+          code=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))
+          if [ "$code" -lt 1 ]; then echo "Tag $tag is not like v1.2.3"; exit 1; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Get the signing key (create it on the first release)
+        env:
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ${#SIGNING_PASSWORD} -lt 12 ]; then
+            echo "::error::Add the ANDROID_SIGNING_PASSWORD secret (at least 12 characters) in Settings > Secrets and variables > Actions"; exit 1
+          fi
+          ks="$RUNNER_TEMP/release.jks"
+          enc=android/signing/release.jks.enc
+          # Use the copy on main, so a key made by an earlier release is always found.
+          if gh api "repos/${GITHUB_REPOSITORY}/contents/${enc}?ref=main" --jq .content > "$RUNNER_TEMP/key.b64" 2>/dev/null; then
+            base64 -d "$RUNNER_TEMP/key.b64" > "$RUNNER_TEMP/key.enc"
+          fi
+          if [ -s "$RUNNER_TEMP/key.enc" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:SIGNING_PASSWORD -in "$RUNNER_TEMP/key.enc" -out "$ks" \
+              || { echo "::error::ANDROID_SIGNING_PASSWORD does not unlock android/signing/release.jks.enc"; exit 1; }
+          else
+            echo "No signing key yet: creating one."
+            keytool -genkeypair -keystore "$ks" -storetype PKCS12 -alias quotations -keyalg RSA -keysize 4096 -validity 36500 \
+              -storepass:env SIGNING_PASSWORD -keypass:env SIGNING_PASSWORD -dname "CN=Quotations App, C=PK"
+            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:SIGNING_PASSWORD -in "$ks" -out "$RUNNER_TEMP/key.enc"
+            gh api -X PUT "repos/${GITHUB_REPOSITORY}/contents/${enc}" \
+              -f message="Save the app's encrypted signing key" -f branch=main \
+              -f content="$(base64 -w0 "$RUNNER_TEMP/key.enc")" --silent
+          fi
+          echo "ANDROID_KEYSTORE_PATH=$ks" >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+          ANDROID_KEY_ALIAS: quotations
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: |
+          gradle -p android --no-daemon assembleRelease \
+            -PappVersionName=${{ steps.ver.outputs.name }} \
+            -PappVersionCode=${{ steps.ver.outputs.code }}
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$apk" || { echo "::error::Signed APK was not produced"; exit 1; }
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner verify "$apk"
+          mkdir -p dist
+          cp "$apk" "dist/Quotations-${GITHUB_REF_NAME}.apk"
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          generate_release_notes: true

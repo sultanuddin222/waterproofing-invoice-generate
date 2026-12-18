@@ -16,6 +16,9 @@ name: Deploy to cPanel
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'android/**'
+      - '.github/workflows/android-*.yml'
   workflow_dispatch:
 
 concurrency:
@@ -49,6 +52,7 @@ jobs:
             **/.git*
             **/.git*/**
             .github/**
+            android/**
             config.php
             data/*.sqlite*
             data/fonts/**

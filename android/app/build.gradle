@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Set by the release workflow from the git tag (v1.2.0 -> 1.2.0) and the run number.
+def appVersionName = project.findProperty('appVersionName') ?: '1.0.0'
+def appVersionCode = (project.findProperty('appVersionCode') ?: '1').toInteger()
+def keystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+
+android {
+    namespace 'pk.paragon.invoice'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'pk.paragon.invoice'
+        minSdk 24
+        targetSdk 34
+        versionCode appVersionCode
+        versionName appVersionName
+        // The app opens this site. Change it here if the site moves.
+        buildConfigField 'String', 'SITE_URL', '"https://invoice.paragonchemicalservices.pk/"'
+    }
+
+    buildFeatures { buildConfig true }
+
+    signingConfigs {
+        release {
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keystorePath) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.core:core-splashscreen:1.0.1'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+}
