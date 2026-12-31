@@ -37,7 +37,7 @@ if (!$doc) {
         'doc_type' => 'Quotation', 'letterhead_id' => $last ?: ($lhs[0]['id'] ?? 0), 'service_id' => 0,
         'client_name' => '', 'client_address' => '', 'client_phone' => '', 'doc_date' => date('Y-m-d'),
         'title' => '', 'rate_label' => 'Rate sq ft', 'qty_label' => 'Area (sq ft)',
-        'items' => [['desc' => '', 'qty' => '', 'rate' => '', 'amount' => '']],
+        'items' => [['desc' => '', 'qty' => '', 'unit' => '', 'rate' => '', 'amount' => '']],
         'sections' => [], 'discount' => 0, 'tax_percent' => 0, 'total_note' => 'Cost is without tax.',
         'show_words' => 0, 'status' => 'draft', 'doc_no' => '', 'table_mode' => 'full', 'show_total' => 1, 'client_id' => 0,
     ];
@@ -56,7 +56,7 @@ if (!$id && !empty($_GET['client']) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     }
 }
 if (!$doc['items']) {
-    $doc['items'] = [['desc' => '', 'qty' => '', 'rate' => '', 'amount' => '']];
+    $doc['items'] = [['desc' => '', 'qty' => '', 'unit' => '', 'rate' => '', 'amount' => '']];
 }
 
 $clients = clients_by_letterhead();
@@ -138,16 +138,17 @@ include __DIR__ . '/templates/header.php';
       <label><input type="radio" name="table_mode" value="rates" <?= $tm === 'rates' ? 'checked' : '' ?>><span>Rates only</span></label>
       <label><input type="radio" name="table_mode" value="lump" <?= $tm === 'lump' ? 'checked' : '' ?>><span>Amount only</span></label>
     </div>
-    <p class="muted small mode-hint" data-hint-full>Rate × area or quantity = amount. Leave quantity empty on a line to show just its rate, e.g. for a product price list.</p>
-    <p class="muted small mode-hint" data-hint-rates>Only the rate is printed for each line: no area, amount or total.</p>
+    <p class="muted small mode-hint" data-hint-full>Rate × area or quantity = amount. Leave quantity empty on a line to show just its rate, e.g. for a product price list. Pick a unit (roll, drum, coil…) or type your own; it prints as “8,800 / roll” and “200 rolls”.</p>
+    <p class="muted small mode-hint" data-hint-rates>Only the rate is printed for each line: no area, amount or total. A unit prints after the rate, e.g. “8,800 / roll”.</p>
     <p class="muted small mode-hint" data-hint-lump>Only a fixed amount per line, without rate or area.</p>
     <div id="items">
       <?php foreach ($doc['items'] as $it): ?>
       <div class="item">
         <div class="item-head"><span class="item-no"></span><button type="button" class="icon-btn" data-del-item title="Remove line">✕</button></div>
-        <textarea name="item_desc[]" rows="1" placeholder="Work description, e.g. Roof Waterproofing"><?= h($it['desc']) ?></textarea>
+        <div class="pick"><textarea name="item_desc[]" rows="1" placeholder="Work description, e.g. Roof Waterproofing"><?= h($it['desc']) ?></textarea></div>
         <div class="row3">
           <label data-col="qty"><span data-qty-label><?= h($doc['qty_label'] ?: 'Qty') ?></span><input name="item_qty[]" inputmode="decimal" value="<?= h(num_plain($it['qty'])) ?>" data-calc></label>
+          <label data-col="unit" class="pick">Unit<input name="item_unit[]" maxlength="40" value="<?= h($it['unit'] ?? '') ?>" placeholder="roll, drum…" autocomplete="off" autocapitalize="none" data-unit></label>
           <label data-col="rate"><span data-rate-label><?= h($doc['rate_label'] ?: 'Rate') ?></span><input name="item_rate[]" inputmode="decimal" value="<?= h(num_plain($it['rate'])) ?>" data-calc></label>
           <label data-col="amount">Amount<input name="item_amount[]" inputmode="decimal" value="<?= h(num_plain($it['amount'])) ?>" data-amount></label>
         </div>
@@ -195,9 +196,10 @@ include __DIR__ . '/templates/header.php';
 <template id="itemTpl">
   <div class="item">
     <div class="item-head"><span class="item-no"></span><button type="button" class="icon-btn" data-del-item title="Remove line">✕</button></div>
-    <textarea name="item_desc[]" rows="1" placeholder="Work description"></textarea>
+    <div class="pick"><textarea name="item_desc[]" rows="1" placeholder="Work description"></textarea></div>
     <div class="row3">
       <label data-col="qty"><span data-qty-label>Qty</span><input name="item_qty[]" inputmode="decimal" data-calc></label>
+      <label data-col="unit" class="pick">Unit<input name="item_unit[]" maxlength="40" placeholder="roll, drum…" autocomplete="off" autocapitalize="none" data-unit></label>
       <label data-col="rate"><span data-rate-label>Rate</span><input name="item_rate[]" inputmode="decimal" data-calc></label>
       <label data-col="amount">Amount<input name="item_amount[]" inputmode="decimal" data-amount></label>
     </div>
@@ -215,6 +217,8 @@ window.APP = {
   services: <?= json_encode($svcJson, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
   clients: <?= json_encode((object) $clients, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
   currency: <?= json_encode(currency()) ?>,
+  units: <?= json_encode(unit_choices()) ?>,
+  items: <?= json_encode(known_items(), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
   isNew: <?= $id ? 'false' : 'true' ?>
 };
 </script>

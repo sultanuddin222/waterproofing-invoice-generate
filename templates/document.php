@@ -40,6 +40,12 @@ $qtyLabel = trim((string) ($doc['qty_label'] ?? '')) ?: 'Qty';
 $cols = 2 + ($showRate ? 1 : 0) + ($showQty ? 1 : 0) + ($showAmount ? 1 : 0);
 $descW = ['5' => 37, '4' => 55, '3' => 66][(string) $cols] ?? 50;
 $cell = fn ($v) => ($v === '' || $v === null) ? '-' : h(money($v));
+$unitOf = fn (array $it): string => trim((string) ($it['unit'] ?? ''));
+$rateCell = fn (array $it): string => $cell($it['rate'] ?? '') . (($it['rate'] ?? '') !== '' && $unitOf($it) !== '' ? ' / ' . h($unitOf($it)) : '');
+$qtyCell = fn (array $it): string => $cell($it['qty'] ?? '') . (($it['qty'] ?? '') !== '' && $unitOf($it) !== '' ? ' ' . h(qty_unit($unitOf($it), (float) $it['qty'])) : '');
+if ($cols === 5 && array_filter($items, $unitOf)) {
+    $descW = 34; // units need a little more room in the rate and quantity columns
+}
 $hasAdjust = ($totals['discount'] ?? 0) > 0 || ($totals['tax'] ?? 0) > 0;
 $underline = !empty($lh['title_underline']);
 $showDocNo = setting('show_doc_no') === '1';
@@ -122,8 +128,8 @@ table.items td.num, table.items th.num { text-align: left; }
 <tr>
 <td><?= $i + 1 ?>.</td>
 <td><?= nl2br(h($it['desc'] ?? '')) ?></td>
-<?php if ($showRate): ?><td class="num"><?= $cell($it['rate'] ?? '') ?></td><?php endif; ?>
-<?php if ($showQty): ?><td class="num"><?= $cell($it['qty'] ?? '') ?></td><?php endif; ?>
+<?php if ($showRate): ?><td class="num"><?= $rateCell($it) ?></td><?php endif; ?>
+<?php if ($showQty): ?><td class="num"><?= $qtyCell($it) ?></td><?php endif; ?>
 <?php if ($showAmount): ?><td class="num"><?= $cell($it['amount'] ?? '') ?></td><?php endif; ?>
 </tr>
 <?php endforeach; ?>

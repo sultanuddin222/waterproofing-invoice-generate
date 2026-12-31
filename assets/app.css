@@ -166,9 +166,15 @@ details.more summary { cursor: pointer; color: var(--brand-2); font-size: .9rem;
 .seg-small span { font-size: .85rem; padding: .5rem .3rem; }
 .mode-hint { display: none; margin-top: -.3rem; }
 #docForm[data-mode=full] [data-hint-full], #docForm[data-mode=rates] [data-hint-rates], #docForm[data-mode=lump] [data-hint-lump] { display: block; }
-.item .row3 { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.item { position: relative; }
+.item .row3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 620px) { .item .row3 { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } }
+.pick-results { left: .6rem; right: .6rem; }
+.pick-results.units { display: flex; flex-wrap: wrap; gap: .4rem; padding: .6rem; }
+.pick-results.units[hidden] { display: none; }
+.pick-results.units button { width: auto; border: 1px solid var(--line); border-radius: 99px; padding: .45rem .8rem; }
 #docForm[data-mode=rates] [data-col=qty], #docForm[data-mode=rates] [data-col=amount], #docForm[data-mode=rates] .totals,
-#docForm[data-mode=lump] [data-col=qty], #docForm[data-mode=lump] [data-col=rate],
+#docForm[data-mode=lump] [data-col=qty], #docForm[data-mode=lump] [data-col=rate], #docForm[data-mode=lump] [data-col=unit],
 #docForm[data-total="0"] .totals { display: none; }
 
 /* Customer picker */

@@ -117,6 +117,74 @@
       renumber(); syncLabels();
       return el;
     };
+    // Suggestions under an item's description (items used before) and unit (common units).
+    var pop = document.createElement('div');
+    pop.className = 'cust-results pick-results';
+    pop.hidden = true;
+    var popFor = null, popList = [];
+    var lower = function (v) { return String(v || '').trim().replace(/\s+/g, ' ').toLowerCase(); };
+    var isDesc = function (el) { return el.name === 'item_desc[]'; };
+    var closePop = function () { pop.hidden = true; popFor = null; };
+    var openPop = function (el, all) {
+      var q = all ? '' : lower(el.value);
+      if (isDesc(el)) {
+        popList = q ? (APP.items || []).filter(function (i) { return lower(i.desc).indexOf(q) >= 0 && lower(i.desc) !== q; }).slice(0, 6) : [];
+      } else {
+        popList = (APP.units || []).filter(function (u) { return !q || u.indexOf(q) >= 0; });
+        if (popList.length === 1 && popList[0] === q) popList = [];
+      }
+      if (!popList.length) { closePop(); return; }
+      pop.textContent = '';
+      popList.forEach(function (p, i) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.pick = i;
+        b.textContent = isDesc(el) ? p.desc : p;
+        if (isDesc(el) && (p.rate || p.unit)) {
+          var sub = document.createElement('span');
+          sub.textContent = (p.rate ? APP.currency + ' ' + fmt(num(p.rate)) : '') + (p.unit ? ' / ' + p.unit : '');
+          b.appendChild(sub);
+        }
+        pop.appendChild(b);
+      });
+      popFor = el;
+      el.closest('.item').appendChild(pop);
+      pop.style.top = (el.offsetTop + el.offsetHeight + 4) + 'px';
+      pop.classList.toggle('units', !isDesc(el));
+      pop.hidden = false;
+      pop.scrollTop = 0;
+    };
+    var pickable = function (el) { return el.matches && el.matches('[data-unit], [name="item_desc[]"]'); };
+    items.addEventListener('focusin', function (e) { if (pickable(e.target)) openPop(e.target, !isDesc(e.target)); else if (!pop.contains(e.target)) closePop(); });
+    items.addEventListener('input', function (e) { if (pickable(e.target)) openPop(e.target); });
+    items.addEventListener('keydown', function (e) { if (e.key === 'Escape' || e.key === 'Tab') closePop(); });
+    document.addEventListener('click', function (e) { if (popFor && e.target !== popFor && !pop.contains(e.target) && !(e.target.closest('label') || document).contains(popFor)) closePop(); });
+    pop.addEventListener('mousedown', function (e) { e.preventDefault(); }); // keep the field focused while tapping
+    pop.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-pick]');
+      if (!b || !popFor) return;
+      var p = popList[+b.dataset.pick], it = popFor.closest('.item');
+      if (isDesc(popFor)) {
+        popFor.value = p.desc;
+        autosize(popFor);
+        $('[data-unit]', it).value = p.unit || '';
+        var rate = $('[name="item_rate[]"]', it);
+        rate.value = p.rate || '';
+        $('[data-amount]', it).dataset.manual = '';
+        rate.dispatchEvent(new Event('input', { bubbles: true })); // works out the amount and total
+      } else {
+        popFor.value = p;
+      }
+      markDirty(); closePop();
+    });
+    // Typed a known item in full: bring its unit when none is set.
+    items.addEventListener('change', function (e) {
+      if (!isDesc(e.target)) return;
+      var u = $('[data-unit]', e.target.closest('.item')), k = lower(e.target.value);
+      var known = (APP.items || []).filter(function (i) { return lower(i.desc) === k; })[0];
+      if (known && !u.value) u.value = known.unit || '';
+    });
+
     $('#addItem').addEventListener('click', function () { $('textarea', addItem()).focus(); markDirty(); });
     ['#rateLabel', '#qtyLabel'].forEach(function (s) { $(s).addEventListener('input', syncLabels); });
     ['#discount', '#taxPercent'].forEach(function (s) { $(s).addEventListener('input', recalc); });
@@ -144,6 +212,7 @@
       if (first) {
         $('textarea', first).value = s.desc || '';
         $('[name="item_rate[]"]', first).value = s.rate ? String(s.rate) : '';
+        $('[data-unit]', first).value = '';
         var amt = $('[data-amount]', first);
         amt.dataset.manual = '';
         amt.value = (qty !== null && s.rate) ? String(Math.round(qty * s.rate * 100) / 100) : '';

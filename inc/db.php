@@ -381,6 +381,34 @@ function document(int $id): ?array
     return $r ? hydrate_document($r) : null;
 }
 
+/** Items used in recent documents with their latest rate and unit, for the editor's suggestions. */
+function known_items(int $limit = 300): array
+{
+    $out = [];
+    $rows = db()->query('SELECT items FROM documents WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 500')->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($rows as $json) {
+        foreach (json_decode($json ?: '[]', true) ?: [] as $it) {
+            $desc = trim((string) ($it['desc'] ?? ''));
+            if ($desc === '') {
+                continue;
+            }
+            $key = mb_strtolower((string) preg_replace('/\s+/u', ' ', $desc));
+            if (!isset($out[$key])) {
+                if (count($out) >= $limit) {
+                    continue;
+                }
+                $out[$key] = ['desc' => $desc, 'rate' => '', 'unit' => ''];
+            }
+            // Newest first: take the rate and unit from the same line, so they always belong together.
+            if ($out[$key]['rate'] === '' && $out[$key]['unit'] === '') {
+                $out[$key]['rate'] = num_plain($it['rate'] ?? '');
+                $out[$key]['unit'] = (string) ($it['unit'] ?? '');
+            }
+        }
+    }
+    return array_values($out);
+}
+
 function document_by_token(string $token): ?array
 {
     if (strlen($token) < 20) {

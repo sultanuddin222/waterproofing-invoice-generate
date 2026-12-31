@@ -239,6 +239,44 @@ function sections_from_post(): array
     return $out;
 }
 
+/** Units offered in the editor. Any other unit can be typed. */
+function unit_choices(): array
+{
+    return ['drum', 'roll', 'coil', 'kit', 'bag', 'bucket', 'can', 'gallon', 'litre', 'kg', 'ft', 'running ft', 'sq ft', 'meter', 'sq meter', 'sheet', 'packet', 'box', 'piece', 'set'];
+}
+
+/** Tidy a typed unit: single spaces, no leading "/" or "per", and "rolls" stored as "roll". */
+function clean_unit(string $unit): string
+{
+    $unit = trim((string) preg_replace('/\s+/u', ' ', $unit));
+    $unit = mb_substr((string) preg_replace('~^(/|per\s)\s*~i', '', $unit), 0, 40);
+    foreach (unit_choices() as $u) {
+        if (strcasecmp($unit, $u) === 0 || strcasecmp($unit, unit_plural($u)) === 0) {
+            return $u;
+        }
+    }
+    return $unit;
+}
+
+/** "roll" becomes "rolls"; short forms such as ft, kg or pcs stay as they are. */
+function unit_plural(string $unit): string
+{
+    if (preg_match('/(^|[^a-z])(ft|sft|rft|rmt|mm|cm|m|kg|kgs|g|gm|l|ltr|ml|no|nos|pcs|pc|each|feet|inch|dozen)$/i', $unit) || !preg_match('/[a-z]{3,}$/i', $unit)) {
+        return $unit;
+    }
+    if (preg_match('/(x|ch|sh)$/i', $unit)) {
+        return $unit . 'es';
+    }
+    return preg_match('/s$/i', $unit) ? $unit : $unit . 's';
+}
+
+/** Unit as printed after a quantity: "31 coils", "1 kit". A note in brackets stays with the rate only. */
+function qty_unit(string $unit, float $qty): string
+{
+    $unit = trim((string) preg_replace('/\s*\([^)]*\)\s*$/u', '', $unit));
+    return abs($qty) == 1.0 ? $unit : unit_plural($unit);
+}
+
 function items_from_post(): array
 {
     $out = [];
@@ -248,6 +286,7 @@ function items_from_post(): array
         $qty = trim((string) ($_POST['item_qty'][$i] ?? ''));
         $rate = trim((string) ($_POST['item_rate'][$i] ?? ''));
         $amount = trim((string) ($_POST['item_amount'][$i] ?? ''));
+        $unit = clean_unit((string) ($_POST['item_unit'][$i] ?? ''));
         $clean = fn ($v) => $v === '' ? '' : (float) str_replace([',', ' '], '', $v);
         $qty = $clean($qty);
         $rate = $clean($rate);
@@ -258,7 +297,7 @@ function items_from_post(): array
         if ($amount === '' && $qty !== '' && $rate !== '') {
             $amount = round($qty * $rate, 2);
         }
-        $out[] = ['desc' => $d, 'qty' => $qty, 'rate' => $rate, 'amount' => $amount];
+        $out[] = ['desc' => $d, 'qty' => $qty, 'unit' => $unit, 'rate' => $rate, 'amount' => $amount];
     }
     return $out;
 }
